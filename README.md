@@ -243,13 +243,75 @@ in
 - `Dim_Site`, `Dim_Dept`, `Dim_Month`, `Dim_Employee` read distinct values from `Excel.CurrentWorkbook(){[Name="tbl_Details"]}[Content]` (`7`, `20`, `12`, and `192` rows respectively).
 - `Dim_Status` (`5` rows: `Present`, `HalfDay`, `Absent`, `Rest Day`, `Holiday`) and `Dim_LC_Bucket` (`5` rows: `01. On Time`, `02. 1-15 Mins`, `03. 16-30 Mins`, `04. 31-60 Mins`, `05. > 60 Mins`) use static `#table(...)` master definitions so all expected Slicer items remain visible even in filtered subsets.
 
-### Power Pivot Data Model (Star Schema & DAX)
+### Power Pivot Data Model (Star Schema, Table Joins & DAX)
 
-- **Fact Tables:** `tbl_Details` (50,655), `tbl_Early_Hours` (4,575), `tbl_Extra_Hours` (24,378), `tbl_Late_Hours` (13,864)
-- **Dimension Tables:** `tbl_Dim_Site` (7), `tbl_Dim_Dept` (20), `tbl_Dim_Month` (12), `tbl_Dim_Status` (5), `tbl_Dim_LC_Bucket` (5), `tbl_Dim_Employee` (192)
-- **Relationships (22 Many-to-One `[* -> 1]` links):**
-  - Each of the 4 Fact tables links `[Site Code] -> tbl_Dim_Site[Site Code]`, `[Dept] -> tbl_Dim_Dept[Dept]`, `[Month] -> tbl_Dim_Month[Month]`, `[Atte Status] -> tbl_Dim_Status[Atte Status]`, `[Name] -> tbl_Dim_Employee[Name]`.
-  - `tbl_Details[LC Bucket] -> tbl_Dim_LC_Bucket[LC Bucket]` and `tbl_Late_Hours[LC Bucket] -> tbl_Dim_LC_Bucket[LC Bucket]`.
+- **Fact Tables (`*` Many Side — Transaction Logs):**
+  - `tbl_Details` (50,655 rows)
+  - `tbl_Early_Hours` (4,575 rows)
+  - `tbl_Extra_Hours` (24,378 rows)
+  - `tbl_Late_Hours` (13,864 rows)
+- **Dimension Tables (`1` One Side — Unique Lookup Keys):**
+  - `tbl_Dim_Site` (7 unique `Site Code` keys)
+  - `tbl_Dim_Dept` (20 unique `Dept` keys)
+  - `tbl_Dim_Month` (12 unique `Month` keys)
+  - `tbl_Dim_Status` (5 unique `Atte Status` keys)
+  - `tbl_Dim_LC_Bucket` (5 unique `LC Bucket` keys)
+  - `tbl_Dim_Employee` (192 unique `Name` keys)
+
+#### Star Schema Diagram & Join Rule
+
+> **Join Rule:** Every relationship is **Many-to-One (`* → 1`)** from a **Fact Table (`*`)** to a **Dimension Table (`1`)** with single-direction filtering (`Dimension ──► Fact`). Fact tables are **never** joined directly to one another; instead, shared Dimension tables propagate Slicer filters cleanly across all PivotTables.
+
+```text
+   ┌──────────────────┐     ┌──────────────────┐     ┌──────────────────┐
+   │ tbl_Dim_Site (1) │     │ tbl_Dim_Dept (1) │     │ tbl_Dim_Month(1) │
+   │   [Site Code]    │     │      [Dept]      │     │     [Month]      │
+   └────────┬─────────┘     └────────┬─────────┘     └────────┬─────────┘
+            │                        │                        │
+            └────────────────────────┼────────────────────────┘
+                                     ▼ (1 → *)
+         ┌────────────────────────────────────────────────────────┐
+         │  tbl_Details  │  tbl_Early_Hours  │  tbl_Extra_Hours   │
+         │                    │  tbl_Late_Hours                   │
+         └───────────────────────────▲────────────────────────────┘
+                                     │ (* → 1)
+            ┌────────────────────────┼────────────────────────┐
+            │                        │                        │
+   ┌────────┴─────────┐     ┌────────┴─────────┐     ┌────────┴─────────┐
+   │tbl_Dim_Status (1)│     │tbl_Dim_Employee(1│     │tbl_Dim_LC_Bucket │
+   │  [Atte Status]   │     │      [Name]      │     │ (1) [LC Bucket]* │
+   └──────────────────┘     └──────────────────┘     └──────────────────┘
+   * Linked only to tbl_Details and tbl_Late_Hours
+```
+
+#### Complete Relationship Inventory (All 22 Joins)
+
+| # | From Table (`*` Many / Fact) | From Column | Cardinality & Direction | To Table (`1` One / Dimension) | To Column |
+|---:|---|---|---|---|---|
+| 1 | `tbl_Details` | `Site Code` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Site` | `Site Code` |
+| 2 | `tbl_Details` | `Dept` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Dept` | `Dept` |
+| 3 | `tbl_Details` | `Month` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Month` | `Month` |
+| 4 | `tbl_Details` | `Atte Status` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Status` | `Atte Status` |
+| 5 | `tbl_Details` | `Name` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Employee` | `Name` |
+| 6 | `tbl_Details` | `LC Bucket` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_LC_Bucket` | `LC Bucket` |
+| 7 | `tbl_Early_Hours` | `Site Code` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Site` | `Site Code` |
+| 8 | `tbl_Early_Hours` | `Dept` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Dept` | `Dept` |
+| 9 | `tbl_Early_Hours` | `Month` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Month` | `Month` |
+| 10 | `tbl_Early_Hours` | `Atte Status` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Status` | `Atte Status` |
+| 11 | `tbl_Early_Hours` | `Name` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Employee` | `Name` |
+| 12 | `tbl_Extra_Hours` | `Site Code` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Site` | `Site Code` |
+| 13 | `tbl_Extra_Hours` | `Dept` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Dept` | `Dept` |
+| 14 | `tbl_Extra_Hours` | `Month` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Month` | `Month` |
+| 15 | `tbl_Extra_Hours` | `Atte Status` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Status` | `Atte Status` |
+| 16 | `tbl_Extra_Hours` | `Name` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Employee` | `Name` |
+| 17 | `tbl_Late_Hours` | `Site Code` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Site` | `Site Code` |
+| 18 | `tbl_Late_Hours` | `Dept` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Dept` | `Dept` |
+| 19 | `tbl_Late_Hours` | `Month` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Month` | `Month` |
+| 20 | `tbl_Late_Hours` | `Atte Status` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Status` | `Atte Status` |
+| 21 | `tbl_Late_Hours` | `Name` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_Employee` | `Name` |
+| 22 | `tbl_Late_Hours` | `LC Bucket` | `* → 1` (`Dim` filters `Fact`) | `tbl_Dim_LC_Bucket` | `LC Bucket` |
+
+> **Why `Name` is used for `tbl_Dim_Employee` instead of `Employee Number`:** Data profiling found `SOUMEN SANTRA` linked to two Employee Numbers (`E0063` and `E0559`), and `E0063`/`E0545` had historical spelling variants. Keying on distinct `Name` (192 unique values) ensures a valid, duplicate-free `1`-side key across all four Fact tables.
 
 #### Exact DAX Measures (18 Measures)
 

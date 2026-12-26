@@ -52,9 +52,80 @@ Every month, HR exports an Excel workbook into [1.INPUT - EGLC](file:///C:/Users
    - Click **Home → Close & Load → Close & Load To… → Only Create Connection** (name it `EGLC_Master`).
    - Open **Queries & Connections** pane → Right-click `EGLC_Master` → **Reference** 4 times to create `Fact_Details`, `Fact_Early_Hours` (filter `EG = "EG"`), `Fact_Extra_Hours` (filter `Extra = "Extra"`), and `Fact_Late_Hours` (filter `LC = "LC"`).
    - Load each child query to its worksheet (`Details`, `Early Hours`, `Extra Hours`, `Late Hours`), and load `qMetadata` + the 6 Dimension tables (`Dim_Site`, `Dim_Dept`, `Dim_Month`, `Dim_Status`, `Dim_LC_Bucket`, `Dim_Employee`) to `Data_Staging` (then right-click `Data_Staging` tab → **Hide**).
-5. **Build Star Schema in Power Pivot:**
-   - Select any table → press `Ctrl + T` (if not already a Table) → click **Power Pivot → Add to Data Model** for all 4 Fact tables and 6 Dimension tables.
-   - Click **Power Pivot → Manage → Diagram View** → drag `Site Code`, `Dept`, `Month`, `Atte Status`, `Name`, and `LC Bucket` from each Fact table onto the matching Dimension table to create 1-to-Many links.
+5. **Build Star Schema in Power Pivot (How to Join All Tables Step by Step):**
+   - Select each of the 10 tables (`4` Fact tables on their report tabs + `6` Dimension tables on `Data_Staging`) → press `Ctrl + T` (if not already a Table) → click **Power Pivot → Add to Data Model**.
+
+#### Understanding Which Table Joins to Which Table (The Golden Rule)
+If you ever feel confused about which table to connect to which in Power Pivot, follow **one simple rule**:
+- **Fact Tables (Transaction Tables — Many `*` side):** `tbl_Details` (50,655 rows), `tbl_Early_Hours` (4,575 rows), `tbl_Extra_Hours` (24,378 rows), `tbl_Late_Hours` (13,864 rows). These have **repeated** employee names, dates, sites, and departments.
+- **Dimension Tables (Lookup Lists — One `1` side):** `tbl_Dim_Site` (7 unique sites), `tbl_Dim_Dept` (20 unique depts), `tbl_Dim_Month` (12 unique months), `tbl_Dim_Status` (5 unique statuses), `tbl_Dim_LC_Bucket` (5 unique late buckets), `tbl_Dim_Employee` (192 unique names). These have **zero duplicates**.
+- **Always join FROM a Fact Table (`*`) TO a Dimension Table (`1`).**
+- **NEVER join a Fact Table directly to another Fact Table** (e.g., never join `tbl_Details` to `tbl_Early_Hours`). Because both tables link to the same Dimension tables (`tbl_Dim_Site`, `tbl_Dim_Month`, etc.), one Slicer on a Dimension table filters **all** Fact tables at once!
+
+```text
+                        ┌──────────────────────┐
+                        │    tbl_Dim_Site (1)  │ [Site Code]
+                        └──────────▲───────────┘
+                                   │
+   ┌──────────────────┐            │            ┌───────────────────────┐
+   │ tbl_Dim_Dept (1) ├─────┐      │      ┌─────┤ tbl_Dim_Month (1)     │
+   └──────────────────┘     │      │      │     └───────────────────────┘
+        [Dept]              ▼      │      ▼            [Month]
+                       ┌───────────────────────┐
+                       │     FACT TABLES (*)   │
+                       │  • tbl_Details        │
+                       │  • tbl_Early_Hours    │
+                       │  • tbl_Extra_Hours    │
+                       │  • tbl_Late_Hours     │
+                       └────▲──────▲──────▲────┘
+                            │      │      │
+          ┌─────────────────┘      │      └─────────────────┐
+          │                        │                        │
+┌─────────┴──────────┐  ┌──────────┴───────────┐  ┌─────────┴───────────┐
+│ tbl_Dim_Status (1) │  │ tbl_Dim_Employee (1) │  │ tbl_Dim_LC_Bucket(1)│
+│   [Atte Status]    │  │       [Name]         │  │    [LC Bucket]*     │
+└────────────────────┘  └──────────────────────┘  └─────────────────────┘
+  * tbl_Dim_LC_Bucket joins ONLY to tbl_Details and tbl_Late_Hours
+```
+
+#### Exact Table-by-Table Join Checklist (All 22 Relationships)
+
+Create these **22 joins** using **either** method below:
+- **Method A — Diagram View (Drag & Drop):** Click **Power Pivot → Manage → Diagram View**. Arrange the 6 `tbl_Dim_*` boxes at the top/sides and the 4 Fact tables in the center. Click the column name inside the **Fact table** and drag-and-drop it directly onto the matching column name inside the **Dimension table**.
+- **Method B — Manage Relationships Dialog (Easiest if tables are off-screen):** In Power Pivot, click **Design → Manage Relationships → New…**. In the **Table** dropdown (top), pick the **Fact table**; highlight its join column. In the **Related Lookup Table** dropdown (bottom), pick the **Dimension table**; highlight its matching column, then click **OK**.
+
+| Join # | Drag FROM (Fact Table — `*` Many) | Column in Fact Table | Join Type | Drop ONTO (Dimension Table — `1` One) | Column in Dimension Table |
+|---:|---|---|---|---|---|
+| 1 | `tbl_Details` | `Site Code` | `* → 1` | `tbl_Dim_Site` | `Site Code` |
+| 2 | `tbl_Details` | `Dept` | `* → 1` | `tbl_Dim_Dept` | `Dept` |
+| 3 | `tbl_Details` | `Month` | `* → 1` | `tbl_Dim_Month` | `Month` |
+| 4 | `tbl_Details` | `Atte Status` | `* → 1` | `tbl_Dim_Status` | `Atte Status` |
+| 5 | `tbl_Details` | `Name` | `* → 1` | `tbl_Dim_Employee` | `Name` |
+| 6 | `tbl_Details` | `LC Bucket` | `* → 1` | `tbl_Dim_LC_Bucket` | `LC Bucket` |
+| 7 | `tbl_Early_Hours` | `Site Code` | `* → 1` | `tbl_Dim_Site` | `Site Code` |
+| 8 | `tbl_Early_Hours` | `Dept` | `* → 1` | `tbl_Dim_Dept` | `Dept` |
+| 9 | `tbl_Early_Hours` | `Month` | `* → 1` | `tbl_Dim_Month` | `Month` |
+| 10 | `tbl_Early_Hours` | `Atte Status` | `* → 1` | `tbl_Dim_Status` | `Atte Status` |
+| 11 | `tbl_Early_Hours` | `Name` | `* → 1` | `tbl_Dim_Employee` | `Name` |
+| 12 | `tbl_Extra_Hours` | `Site Code` | `* → 1` | `tbl_Dim_Site` | `Site Code` |
+| 13 | `tbl_Extra_Hours` | `Dept` | `* → 1` | `tbl_Dim_Dept` | `Dept` |
+| 14 | `tbl_Extra_Hours` | `Month` | `* → 1` | `tbl_Dim_Month` | `Month` |
+| 15 | `tbl_Extra_Hours` | `Atte Status` | `* → 1` | `tbl_Dim_Status` | `Atte Status` |
+| 16 | `tbl_Extra_Hours` | `Name` | `* → 1` | `tbl_Dim_Employee` | `Name` |
+| 17 | `tbl_Late_Hours` | `Site Code` | `* → 1` | `tbl_Dim_Site` | `Site Code` |
+| 18 | `tbl_Late_Hours` | `Dept` | `* → 1` | `tbl_Dim_Dept` | `Dept` |
+| 19 | `tbl_Late_Hours` | `Month` | `* → 1` | `tbl_Dim_Month` | `Month` |
+| 20 | `tbl_Late_Hours` | `Atte Status` | `* → 1` | `tbl_Dim_Status` | `Atte Status` |
+| 21 | `tbl_Late_Hours` | `Name` | `* → 1` | `tbl_Dim_Employee` | `Name` |
+| 22 | `tbl_Late_Hours` | `LC Bucket` | `* → 1` | `tbl_Dim_LC_Bucket` | `LC Bucket` |
+
+> **Why don't `tbl_Early_Hours` and `tbl_Extra_Hours` connect to `tbl_Dim_LC_Bucket`?**  
+> Because `tbl_Early_Hours` tracks Early Going (`EG Bucket`) and `tbl_Extra_Hours` tracks Overtime (`Extra Bucket`)—neither table has an `LC Bucket` column, so only `tbl_Details` and `tbl_Late_Hours` join to `tbl_Dim_LC_Bucket`.
+
+> **Quick Check If a Join Fails:**  
+> If Excel says *"The relationship cannot be created because each column contains duplicate values"*, it means you tried to join two Fact tables together, or your Dimension table still has duplicates (make sure **Remove Duplicates** was applied in Power Query on every `Dim_*` table, and blank `WorkGroup Name` was replaced with `(Unassigned)`).
+
+6. **Create DAX Measures:**
    - In **Power Pivot → Measures → New Measure**, create the KPI measures (`Total Records`, `Present Days`, `Half Days`, `Absent Days`, `LC Count`, `Total LC Hrs`, `EG Count`, `Total EG Hrs`, `Extra Hrs Count`, `Total Extra Hrs`, `Net Hrs Variance`, `Punctuality %`).
 
 ---
